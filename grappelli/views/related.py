@@ -1,10 +1,13 @@
 # coding: utf-8
 
+import inspect
 import json
 from urllib.parse import unquote
 
 from django.apps import apps
+from django.contrib.admin.sites import all_sites
 from django.contrib.admin.utils import prepare_lookup_value
+from django.contrib.admin.widgets import url_params_from_lookup_dict
 from django.core.exceptions import PermissionDenied
 from django.core.serializers.json import DjangoJSONEncoder
 from django.db import connection, models
@@ -71,35 +74,80 @@ class RelatedLookup(View):
         return 'object_id' in self.GET and 'app_label' in self.GET and 'model_name' in self.GET
 
     def get_model(self):
+        """
+        Only models registered with an admin site are available, and only
+        if the user has the view permission (see get_model_admin).
+        """
+        self.model = None
+        self.model_admin = None
         try:
-            self.model = apps.get_model(self.GET['app_label'], self.GET['model_name'])
+            model = apps.get_model(self.GET['app_label'], self.GET['model_name'])
         except LookupError:
-            self.model = None
+            return None
+        model_admin = self.get_model_admin(model)
+        if model_admin is None:
+            return None
+        to_field = self.GET.get('to_field', None)
+        if to_field is not None and not model_admin.to_field_allowed(self.request, to_field):
+            return None
+        self.model = model
+        self.model_admin = model_admin
         return self.model
 
-    # def get_model_admin(self):
-    #     model = self.get_model()
-    #     if model is not None:
-    #         if model in admin.site._registry:
-    #             return admin.site._registry[model]
-    #     return None
+    def get_model_admin(self, model):
+        """
+        Returns the ModelAdmin of the given model (from any admin site),
+        if the user has the view permission.
+        """
+        for site in all_sites:
+            model_admin = site._registry.get(model)
+            if model_admin is not None and model_admin.has_view_permission(self.request):
+                return model_admin
+        return None
+
+    def get_limit_choices_to_params(self):
+        """
+        Returns the (lookup, value) pairs of limit_choices_to of all
+        foreign keys pointing to the model (as used by the raw id widget).
+        """
+        params = set()
+        for fk_lookup in self.model._meta.related_fkey_lookups:
+            if callable(fk_lookup):
+                fk_lookup = fk_lookup()
+            params.update(url_params_from_lookup_dict(fk_lookup).items())
+        return params
+
+    def lookup_allowed(self, lookup, value):
+        lookup_allowed = self.model_admin.lookup_allowed
+        if "request" in inspect.signature(lookup_allowed).parameters:
+            return lookup_allowed(lookup, value, self.request)
+        return lookup_allowed(lookup, value)  # Django < 5.0
+
+    def is_allowed_query_lookup(self, lookup, value, limit_choices_to_params):
+        """
+        query_string is supplied by the client. Only filters defined
+        server-side with limit_choices_to (lookup and value) are applied,
+        all other filters are ignored.
+        """
+        if (lookup, value) not in limit_choices_to_params:
+            return False
+        return self.lookup_allowed(lookup, value)
 
     def get_filtered_queryset(self, qs):
         filters = {}
         query_string = self.GET.get('query_string', None)
 
         if query_string:
+            limit_choices_to_params = self.get_limit_choices_to_params()
             for item in query_string.split(":"):
                 k, v = item.split("=")
-                if k != "_to_field":
-                    filters[smart_str(k)] = prepare_lookup_value(smart_str(k), unquote(smart_str(v)))
+                k, v = smart_str(k), unquote(smart_str(v))
+                if k != "_to_field" and self.is_allowed_query_lookup(k, v, limit_choices_to_params):
+                    filters[k] = prepare_lookup_value(k, v)
         return qs.filter(**filters)
 
     def get_queryset(self):
-        qs = self.model._default_manager.get_queryset()
-        # model_admin = self.get_model_admin()
-        # if model_admin is not None:
-        #     qs = model_admin.get_queryset(self.request)
+        qs = self.model_admin.get_queryset(self.request)
         qs = self.get_filtered_queryset(qs)
         return qs
 
@@ -249,9 +297,10 @@ class AutocompleteLookup(RelatedLookup):
 
         if self.request_is_valid():
             self.get_model()
-            data = self.get_data()
-            if data:
-                return ajax_response(data)
+            if self.model is not None:
+                data = self.get_data()
+                if data:
+                    return ajax_response(data)
 
         # overcomplicated label translation
         label = ngettext('%(counter)s result', '%(counter)s results', 0) % {'counter': 0}
