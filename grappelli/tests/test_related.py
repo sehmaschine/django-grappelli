@@ -1,7 +1,9 @@
 # coding: utf-8
 
+from unittest import mock
+
 from django.contrib.admin.widgets import url_params_from_lookup_dict
-from django.contrib.auth.models import User
+from django.contrib.auth.models import Permission, User
 from django.test import TestCase
 from django.test.utils import override_settings
 from django.urls import reverse
@@ -41,6 +43,18 @@ class RelatedTests(TestCase):
                                                  user=self.editor_1)
         # set to en to check error messages
         translation.activate("en")
+
+        # limit_choices_to of foreign keys pointing to Category
+        # (only these filters are allowed with query_string)
+        patcher = mock.patch.object(Category._meta, "related_fkey_lookups", [
+            {"id__gte": 99},
+            {"id__lte": 3},
+            {"id__in": [99, 100]},
+            {"name__icontains": "99"},
+            {"name__icontains": "Category"},
+        ])
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def test_setup(self):
         """
@@ -140,14 +154,21 @@ class RelatedTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertJSONEqual(response.content.decode('utf-8'), [{"value": "2", "label": "Entry Editor", "safe": False}])
 
-        # custom queryset (Editor)
-        # FIXME: this should fail, because the custom admin queryset
-        # limits the entry to the logged in user (but we currently do not make use
-        # of custom admin querysets)
+        # custom queryset (Editor without view permission)
         self.client.login(username="Editor001", password="editor001")
+        response = self.client.get("%s?object_id=2&app_label=%s&model_name=%s" % (reverse("grp_related_lookup"), "grappelli", "entry"))
+        self.assertEqual(response.status_code, 200)
+        self.assertJSONEqual(response.content.decode('utf-8'), [{"value": None, "label": ""}])
+
+        # custom queryset (Editor with view permission)
+        # the custom admin queryset limits the entries to the logged in user
+        self.editor_1.user_permissions.add(Permission.objects.get(codename="view_entry"))
         response = self.client.get("%s?object_id=1&app_label=%s&model_name=%s" % (reverse("grp_related_lookup"), "grappelli", "entry"))
         self.assertEqual(response.status_code, 200)
-        self.assertJSONEqual(response.content.decode('utf-8'), [{"value": "1", "label": "Entry Superuser", "safe": False}])
+        self.assertJSONEqual(response.content.decode('utf-8'), [{"value": "1", "label": "?", "safe": False}])
+        response = self.client.get("%s?object_id=2&app_label=%s&model_name=%s" % (reverse("grp_related_lookup"), "grappelli", "entry"))
+        self.assertEqual(response.status_code, 200)
+        self.assertJSONEqual(response.content.decode('utf-8'), [{"value": "2", "label": "Entry Editor", "safe": False}])
 
         # wrong app_label/model_name
         response = self.client.get("%s?object_id=1&app_label=false&model_name=false" % (reverse("grp_related_lookup")))
@@ -242,3 +263,63 @@ class RelatedTests(TestCase):
         response = self.client.get("%s?term=Category&app_label=%s&model_name=%s&query_string=name__icontains=99:id__gte=99" % (reverse("grp_autocomplete_lookup"), "grappelli", "category"))
         self.assertEqual(response.status_code, 200)
         self.assertJSONEqual(response.content.decode('utf-8'), [{"value": 100, "label": "Category No 99 (100)"}])
+
+    def test_lookup_permissions(self):
+        """
+        Test that lookups respect the admin registry and permissions
+        """
+        empty = [{"value": None, "label": ""}]
+        no_results = [{"value": None, "label": "0 results"}]
+
+        self.client.login(username="Superuser001", password="superuser001")
+
+        # model not registered with any admin site
+        response = self.client.get("%s?object_id=1&app_label=%s&model_name=%s" % (reverse("grp_related_lookup"), "contenttypes", "contenttype"))
+        self.assertEqual(response.status_code, 200)
+        self.assertJSONEqual(response.content.decode('utf-8'), empty)
+        response = self.client.get("%s?object_id=1&app_label=%s&model_name=%s" % (reverse("grp_m2m_lookup"), "contenttypes", "contenttype"))
+        self.assertEqual(response.status_code, 200)
+        self.assertJSONEqual(response.content.decode('utf-8'), empty)
+        response = self.client.get("%s?term=auth&app_label=%s&model_name=%s" % (reverse("grp_autocomplete_lookup"), "contenttypes", "contenttype"))
+        self.assertEqual(response.status_code, 200)
+        self.assertJSONEqual(response.content.decode('utf-8'), no_results)
+
+        # query_string spanning relations is ignored
+        response = self.client.get("%s?object_id=1&app_label=%s&model_name=%s&query_string=user__password__startswith=xxx" % (reverse("grp_related_lookup"), "grappelli", "entry"))
+        self.assertEqual(response.status_code, 200)
+        self.assertJSONEqual(response.content.decode('utf-8'), [{"value": "1", "label": "Entry Superuser", "safe": False}])
+        response = self.client.get("%s?object_id=1&app_label=%s&model_name=%s&query_string=user__username=xxx" % (reverse("grp_related_lookup"), "grappelli", "entry"))
+        self.assertEqual(response.status_code, 200)
+        self.assertJSONEqual(response.content.decode('utf-8'), [{"value": "1", "label": "Entry Superuser", "safe": False}])
+
+        # query_string with a lookup which is not allowed is ignored
+        response = self.client.get("%s?object_id=1&app_label=%s&model_name=%s&query_string=title__startswith=xxx" % (reverse("grp_related_lookup"), "grappelli", "entry"))
+        self.assertEqual(response.status_code, 200)
+        self.assertJSONEqual(response.content.decode('utf-8'), [{"value": "1", "label": "Entry Superuser", "safe": False}])
+
+        # query_string with a local field not defined with limit_choices_to is ignored
+        response = self.client.get("%s?object_id=1&app_label=%s&model_name=%s&query_string=user=%s" % (reverse("grp_related_lookup"), "grappelli", "entry", self.editor_1.pk))
+        self.assertEqual(response.status_code, 200)
+        self.assertJSONEqual(response.content.decode('utf-8'), [{"value": "1", "label": "Entry Superuser", "safe": False}])
+
+        # query_string with a lookup from limit_choices_to, but another value, is ignored
+        response = self.client.get("%s?object_id=1&app_label=%s&model_name=%s&query_string=id__gte=1:name__icontains=0" % (reverse("grp_related_lookup"), "grappelli", "category"))
+        self.assertEqual(response.status_code, 200)
+        self.assertJSONEqual(response.content.decode('utf-8'), [{"value": "1", "label": "Category No 0 (1)", "safe": False}])
+
+        # to_field which is not allowed
+        response = self.client.get("%s?object_id=Entry+Superuser&to_field=title&app_label=%s&model_name=%s" % (reverse("grp_related_lookup"), "grappelli", "entry"))
+        self.assertEqual(response.status_code, 200)
+        self.assertJSONEqual(response.content.decode('utf-8'), empty)
+
+        # staff user without any permissions
+        self.client.login(username="Editor001", password="editor001")
+        response = self.client.get("%s?object_id=%s&app_label=%s&model_name=%s" % (reverse("grp_related_lookup"), self.superuser_1.pk, "auth", "user"))
+        self.assertEqual(response.status_code, 200)
+        self.assertJSONEqual(response.content.decode('utf-8'), empty)
+        response = self.client.get("%s?object_id=1,2&app_label=%s&model_name=%s" % (reverse("grp_m2m_lookup"), "grappelli", "category"))
+        self.assertEqual(response.status_code, 200)
+        self.assertJSONEqual(response.content.decode('utf-8'), empty)
+        response = self.client.get("%s?term=Category&app_label=%s&model_name=%s" % (reverse("grp_autocomplete_lookup"), "grappelli", "category"))
+        self.assertEqual(response.status_code, 200)
+        self.assertJSONEqual(response.content.decode('utf-8'), no_results)
