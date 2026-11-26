@@ -1,9 +1,12 @@
 # coding: utf-8
 
+import json
 from unittest import mock
 
+from django.contrib import admin
 from django.contrib.admin.widgets import url_params_from_lookup_dict
 from django.contrib.auth.models import Permission, User
+from django.contrib.contenttypes.models import ContentType
 from django.test import TestCase
 from django.test.utils import override_settings
 from django.urls import reverse
@@ -323,3 +326,52 @@ class RelatedTests(TestCase):
         response = self.client.get("%s?term=Category&app_label=%s&model_name=%s" % (reverse("grp_autocomplete_lookup"), "grappelli", "category"))
         self.assertEqual(response.status_code, 200)
         self.assertJSONEqual(response.content.decode('utf-8'), no_results)
+
+    def test_lookup_admin_site_permission(self):
+        """
+        Test that lookups respect AdminSite.has_permission
+        """
+        class SuperuserAdminSite(admin.AdminSite):
+            def has_permission(self, request):
+                return request.user.is_active and request.user.is_superuser
+
+        superuser_site = SuperuserAdminSite(name="superuser_site")
+        superuser_site.register(ContentType)
+        self.addCleanup(superuser_site.unregister, ContentType)
+
+        url = "%s?object_id=1&app_label=%s&model_name=%s" % (reverse("grp_related_lookup"), "contenttypes", "contenttype")
+
+        # superuser may access the admin site
+        self.client.login(username="Superuser001", password="superuser001")
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(json.loads(response.content.decode("utf-8"))[0]["value"], "1")
+
+        # editor has the view permission, but may not access the admin site
+        self.editor_1.user_permissions.add(Permission.objects.get(codename="view_contenttype"))
+        self.client.login(username="Editor001", password="editor001")
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200)
+        self.assertJSONEqual(response.content.decode('utf-8'), [{"value": None, "label": ""}])
+
+    def test_lookup_m2m_limit_choices_to(self):
+        """
+        Test that limit_choices_to of many-to-many fields is applied with query_string
+        """
+        self.client.login(username="Superuser001", password="superuser001")
+        query_string = "name__startswith=Category+No+4"
+
+        # related/m2m lookup
+        response = self.client.get("%s?object_id=1&app_label=%s&model_name=%s&query_string=%s" % (reverse("grp_m2m_lookup"), "grappelli", "category", query_string))
+        self.assertEqual(response.status_code, 200)
+        self.assertJSONEqual(response.content.decode('utf-8'), [{"value": "1", "label": "?", "safe": False}])
+        response = self.client.get("%s?object_id=5&app_label=%s&model_name=%s&query_string=%s" % (reverse("grp_m2m_lookup"), "grappelli", "category", query_string))
+        self.assertEqual(response.status_code, 200)
+        self.assertJSONEqual(response.content.decode('utf-8'), [{"value": "5", "label": "Category No 4 (5)", "safe": False}])
+
+        # autocomplete lookup
+        response = self.client.get("%s?term=Category&app_label=%s&model_name=%s&query_string=%s" % (reverse("grp_autocomplete_lookup"), "grappelli", "category", query_string))
+        self.assertEqual(response.status_code, 200)
+        labels = [item["label"] for item in json.loads(response.content.decode("utf-8"))]
+        self.assertEqual(len(labels), 10)
+        self.assertTrue(all(label.startswith("Category No 4") for label in labels))

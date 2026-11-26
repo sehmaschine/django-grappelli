@@ -1,6 +1,5 @@
 # coding: utf-8
 
-import inspect
 import json
 from urllib.parse import unquote
 
@@ -97,31 +96,33 @@ class RelatedLookup(View):
     def get_model_admin(self, model):
         """
         Returns the ModelAdmin of the given model (from any admin site),
-        if the user has the view permission.
+        if the user may access that admin site and has the view permission.
         """
         for site in all_sites:
             model_admin = site._registry.get(model)
-            if model_admin is not None and model_admin.has_view_permission(self.request):
+            if model_admin is None or not site.has_permission(self.request):
+                continue
+            if model_admin.has_view_permission(self.request):
                 return model_admin
         return None
 
     def get_limit_choices_to_params(self):
         """
         Returns the (lookup, value) pairs of limit_choices_to of all
-        foreign keys pointing to the model (as used by the raw id widget).
+        foreign keys and many-to-many fields pointing to the model
+        (as used by the raw id widgets).
         """
+        lookups = list(self.model._meta.related_fkey_lookups)
+        # related_fkey_lookups only holds foreign keys
+        for rel in self.model._meta.related_objects:
+            if rel.many_to_many and rel.limit_choices_to:
+                lookups.append(rel.limit_choices_to)
         params = set()
-        for fk_lookup in self.model._meta.related_fkey_lookups:
-            if callable(fk_lookup):
-                fk_lookup = fk_lookup()
-            params.update(url_params_from_lookup_dict(fk_lookup).items())
+        for lookup in lookups:
+            if callable(lookup):
+                lookup = lookup()
+            params.update(url_params_from_lookup_dict(lookup).items())
         return params
-
-    def lookup_allowed(self, lookup, value):
-        lookup_allowed = self.model_admin.lookup_allowed
-        if "request" in inspect.signature(lookup_allowed).parameters:
-            return lookup_allowed(lookup, value, self.request)
-        return lookup_allowed(lookup, value)  # Django < 5.0
 
     def is_allowed_query_lookup(self, lookup, value, limit_choices_to_params):
         """
@@ -131,7 +132,7 @@ class RelatedLookup(View):
         """
         if (lookup, value) not in limit_choices_to_params:
             return False
-        return self.lookup_allowed(lookup, value)
+        return self.model_admin.lookup_allowed(lookup, value, self.request)
 
     def get_filtered_queryset(self, qs):
         filters = {}
