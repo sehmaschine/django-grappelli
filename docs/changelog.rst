@@ -11,6 +11,7 @@ Changelog
 5.0.2 (not yet released)
 ------------------------
 
+* Security: the related, m2m and autocomplete lookup views now enforce Django admin permissions. Previously, any active staff user could read objects of any installed model, and could use the ``query_string`` and ``to_field`` parameters to filter on arbitrary fields (GHSA-3647-fpv3-v4gj). Lookups now require the model to be registered with an admin site that the user may access, and the view permission. The queryset is taken from ``ModelAdmin.get_queryset()``, ``to_field`` is validated with ``ModelAdmin.to_field_allowed()``, and ``query_string`` filters are only applied if they match the ``limit_choices_to`` of a field pointing to the model. Lookups for models which are not registered with the admin (e.g. with generic relations) now return an empty result. Reported by Michał Pasternak.
 * Fixed: on a filtered or searched changelist, "N total" in the paginator is a link to the unfiltered changelist again, like with Django's admin. It clears search and filters in one click, but keeps ``_popup``/``_to_field`` (and ``_facets``) in a related-lookup popup. With ``show_full_result_count = False`` there is still no such link, so the paginator keeps a single "Show all" link (#1090, #1087).
 
 5.0.1 (October 16th, 2026)
