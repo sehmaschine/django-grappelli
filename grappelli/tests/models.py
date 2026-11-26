@@ -31,6 +31,7 @@ class Entry(models.Model):
     date = models.DateTimeField("Date")
     body = models.TextField("Body", blank=True)
     user = models.ForeignKey(getattr(settings, 'AUTH_USER_MODEL', User), on_delete=models.CASCADE, related_name="entries")
+    tags = models.ManyToManyField(Category, related_name="entriestags", limit_choices_to={"name__startswith": "Category No 4"}, blank=True)
     createdate = models.DateField("Date (Create)", auto_now_add=True)
     updatedate = models.DateField("Date (Update)", auto_now=True)
 
