@@ -375,3 +375,45 @@ class RelatedTests(TestCase):
         labels = [item["label"] for item in json.loads(response.content.decode("utf-8"))]
         self.assertEqual(len(labels), 10)
         self.assertTrue(all(label.startswith("Category No 4") for label in labels))
+
+    def test_lookup_allowed_without_request(self):
+        """
+        Test that a ModelAdmin overriding lookup_allowed() without the request
+        argument (deprecated, but still supported by Django 5.x) works
+        """
+        from grappelli.tests.admin import CategoryOptions
+
+        def lookup_allowed(self, lookup, value):
+            return super(CategoryOptions, self).lookup_allowed(lookup, value)
+
+        self.client.login(username="Superuser001", password="superuser001")
+        with mock.patch.object(CategoryOptions, "lookup_allowed", lookup_allowed, create=True):
+            response = self.client.get("%s?object_id=1&app_label=%s&model_name=%s&query_string=id__gte=99" % (reverse("grp_related_lookup"), "grappelli", "category"))
+        self.assertEqual(response.status_code, 200)
+        self.assertJSONEqual(response.content.decode('utf-8'), [{"value": "1", "label": "?", "safe": False}])
+
+    def test_lookup_m2m_limit_choices_to_form_encoded(self):
+        """
+        Test that limit_choices_to with spaces is applied when query_string is
+        sent form-encoded by jQuery (related/m2m lookup), i.e. with a literal "+"
+        """
+        self.client.login(username="Superuser001", password="superuser001")
+        params = {"object_id": "1,5", "app_label": "grappelli", "model_name": "category", "query_string": "name__startswith=Category+No+4"}
+        response = self.client.get(reverse("grp_m2m_lookup"), params)
+        self.assertEqual(response.status_code, 200)
+        self.assertJSONEqual(response.content.decode('utf-8'), [{"value": "1", "label": "?", "safe": False}, {"value": "5", "label": "Category No 4 (5)", "safe": False}])
+
+    def test_lookup_hidden_fk_limit_choices_to(self):
+        """
+        Test that limit_choices_to of a foreign key without related accessor
+        (related_name="+") is applied with query_string
+        """
+        self.client.login(username="Superuser001", password="superuser001")
+        query_string = "name__startswith=Category+No+7"
+        response = self.client.get("%s?object_id=1&app_label=%s&model_name=%s&query_string=%s" % (reverse("grp_related_lookup"), "grappelli", "category", query_string))
+        self.assertEqual(response.status_code, 200)
+        self.assertJSONEqual(response.content.decode('utf-8'), [{"value": "1", "label": "?", "safe": False}])
+        response = self.client.get("%s?term=Category&app_label=%s&model_name=%s&query_string=%s" % (reverse("grp_autocomplete_lookup"), "grappelli", "category", query_string))
+        self.assertEqual(response.status_code, 200)
+        labels = [item["label"] for item in json.loads(response.content.decode("utf-8"))]
+        self.assertTrue(labels and all(label.startswith("Category No 7") for label in labels), labels)
