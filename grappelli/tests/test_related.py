@@ -7,6 +7,7 @@ from django.contrib import admin
 from django.contrib.admin.widgets import url_params_from_lookup_dict
 from django.contrib.auth.models import Permission, User
 from django.contrib.contenttypes.models import ContentType
+from django.db.models import Count
 from django.test import TestCase
 from django.test.utils import override_settings
 from django.urls import reverse
@@ -417,3 +418,51 @@ class RelatedTests(TestCase):
         self.assertEqual(response.status_code, 200)
         labels = [item["label"] for item in json.loads(response.content.decode("utf-8"))]
         self.assertTrue(labels and all(label.startswith("Category No 7") for label in labels), labels)
+
+    def test_lookup_m2m_limit_choices_to_spanning_relations(self):
+        """
+        Test that limit_choices_to of a m2m field spanning relations is applied
+        with query_string (like with foreign keys)
+        """
+        self.client.login(username="Superuser001", password="superuser001")
+        category = Category.objects.get(name="Category No 3")
+        other = Category.objects.get(name="Category No 0")
+        Entry.objects.create(title="Entry Category", date=timezone.now(), user=self.superuser_1, category=category)
+
+        def m2m_lookup(object_id, query_string):
+            response = self.client.get(reverse("grp_m2m_lookup"), {"object_id": object_id, "app_label": "grappelli", "model_name": "category", "query_string": query_string})
+            self.assertEqual(response.status_code, 200)
+            return json.loads(response.content.decode("utf-8"))
+
+        rel = Entry._meta.get_field("tags").remote_field
+        with mock.patch.object(rel, "limit_choices_to", {"entries__user__username": "Superuser001"}):
+            query_string = "entries__user__username=Superuser001"
+            self.assertEqual(m2m_lookup(other.pk, query_string)[0]["label"], "?")
+            self.assertEqual(m2m_lookup(category.pk, query_string)[0]["label"], "Category No 3 (%s)" % category.pk)
+            # another value is still ignored
+            self.assertEqual(m2m_lookup(other.pk, "entries__user__username=xxx")[0]["label"], "Category No 0 (%s)" % other.pk)
+
+    def test_lookup_malformed_query_string(self):
+        """
+        Test that query_string items without "=" (or with two) are ignored
+        """
+        self.client.login(username="Superuser001", password="superuser001")
+        response = self.client.get(reverse("grp_autocomplete_lookup"), {"term": "Category", "app_label": "grappelli", "model_name": "category", "query_string": "foo:bar=1=2"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(json.loads(response.content.decode("utf-8"))), 10)
+
+    def test_autocomplete_lookup_annotated_admin_queryset(self):
+        """
+        Test autocomplete with aggregate annotations in ModelAdmin.get_queryset()
+        (annotate() + distinct(fields) is not implemented on PostgreSQL)
+        """
+        from grappelli.tests.admin import CategoryOptions
+
+        def get_queryset(self, request):
+            return super(CategoryOptions, self).get_queryset(request).annotate(entry_count=Count("entries"))
+
+        self.client.login(username="Superuser001", password="superuser001")
+        with mock.patch.object(CategoryOptions, "get_queryset", get_queryset, create=True):
+            response = self.client.get(reverse("grp_autocomplete_lookup"), {"term": "Category", "app_label": "grappelli", "model_name": "category"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(json.loads(response.content.decode("utf-8"))), 10)
