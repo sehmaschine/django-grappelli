@@ -1,7 +1,7 @@
 # coding: utf-8
 
 import json
-from urllib.parse import unquote
+from urllib.parse import unquote, unquote_plus
 
 from django.apps import apps
 from django.contrib.admin.sites import all_sites
@@ -113,9 +113,13 @@ class RelatedLookup(View):
         (as used by the raw id widgets).
         """
         lookups = list(self.model._meta.related_fkey_lookups)
-        # related_fkey_lookups only holds foreign keys
-        for rel in self.model._meta.related_objects:
-            if rel.many_to_many and rel.limit_choices_to:
+        # related_fkey_lookups only holds foreign keys with a related
+        # accessor, so add many-to-many fields and hidden foreign keys
+        # (related_name="+"), which related_objects leaves out as well
+        for rel in self.model._meta.get_fields(include_hidden=True):
+            if not (rel.auto_created and not rel.concrete and rel.is_relation):
+                continue
+            if (rel.many_to_many or rel.hidden) and getattr(rel, "limit_choices_to", None):
                 lookups.append(rel.limit_choices_to)
         params = set()
         for lookup in lookups:
@@ -130,9 +134,11 @@ class RelatedLookup(View):
         server-side with limit_choices_to (lookup and value) are applied,
         all other filters are ignored.
         """
-        if (lookup, value) not in limit_choices_to_params:
-            return False
-        return self.model_admin.lookup_allowed(lookup, value, self.request)
+        # The (lookup, value) pair is defined server-side, so (like
+        # ModelAdmin.lookup_allowed() does for foreign keys) it is allowed
+        # even if it spans relations. Calling lookup_allowed() here would
+        # silently drop relation-spanning limit_choices_to of m2m fields.
+        return (lookup, value) in limit_choices_to_params
 
     def get_filtered_queryset(self, qs):
         filters = {}
@@ -141,14 +147,28 @@ class RelatedLookup(View):
         if query_string:
             limit_choices_to_params = self.get_limit_choices_to_params()
             for item in query_string.split(":"):
-                k, v = item.split("=")
-                k, v = smart_str(k), unquote(smart_str(v))
-                if k != "_to_field" and self.is_allowed_query_lookup(k, v, limit_choices_to_params):
-                    filters[k] = prepare_lookup_value(k, v)
+                k, sep, v = item.partition("=")
+                if not sep:
+                    continue
+                k, v = smart_str(k), smart_str(v)
+                if k == "_to_field":
+                    continue
+                # The raw id widget's URL is form-encoded (spaces as "+").
+                # Depending on the JS, query_string is decoded once or twice,
+                # so try both. Both candidates are only applied if they match
+                # a server-side limit_choices_to pair.
+                for value in dict.fromkeys((unquote(v), unquote_plus(v))):
+                    if self.is_allowed_query_lookup(k, value, limit_choices_to_params):
+                        filters[k] = prepare_lookup_value(k, value)
+                        break
         return qs.filter(**filters)
 
     def get_queryset(self):
-        qs = self.model_admin.get_queryset(self.request)
+        # Restrict to the objects of ModelAdmin.get_queryset(), but do not
+        # inherit its annotations/joins (e.g. Count() annotations break
+        # distinct(*fields) of the autocomplete on PostgreSQL).
+        admin_qs = self.model_admin.get_queryset(self.request)
+        qs = self.model._default_manager.filter(pk__in=admin_qs.values("pk"))
         qs = self.get_filtered_queryset(qs)
         return qs
 
