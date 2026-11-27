@@ -268,20 +268,27 @@ class RelatedTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertJSONEqual(response.content.decode('utf-8'), [{"value": 100, "label": "Category No 99 (100)"}])
 
+    def get_category(self, number):
+        return Category.objects.get(name="Category No %s" % number)
+
     def test_lookup_permissions(self):
         """
         Test that lookups respect the admin registry and permissions
         """
         empty = [{"value": None, "label": ""}]
         no_results = [{"value": None, "label": "0 results"}]
+        content_type = ContentType.objects.first()
+        entry = self.entry_superuser
+        entry_result = [{"value": str(entry.pk), "label": "Entry Superuser", "safe": False}]
+        category = self.get_category(0)
 
         self.client.login(username="Superuser001", password="superuser001")
 
         # model not registered with any admin site
-        response = self.client.get("%s?object_id=1&app_label=%s&model_name=%s" % (reverse("grp_related_lookup"), "contenttypes", "contenttype"))
+        response = self.client.get("%s?object_id=%s&app_label=%s&model_name=%s" % (reverse("grp_related_lookup"), content_type.pk, "contenttypes", "contenttype"))
         self.assertEqual(response.status_code, 200)
         self.assertJSONEqual(response.content.decode('utf-8'), empty)
-        response = self.client.get("%s?object_id=1&app_label=%s&model_name=%s" % (reverse("grp_m2m_lookup"), "contenttypes", "contenttype"))
+        response = self.client.get("%s?object_id=%s&app_label=%s&model_name=%s" % (reverse("grp_m2m_lookup"), content_type.pk, "contenttypes", "contenttype"))
         self.assertEqual(response.status_code, 200)
         self.assertJSONEqual(response.content.decode('utf-8'), empty)
         response = self.client.get("%s?term=auth&app_label=%s&model_name=%s" % (reverse("grp_autocomplete_lookup"), "contenttypes", "contenttype"))
@@ -289,27 +296,27 @@ class RelatedTests(TestCase):
         self.assertJSONEqual(response.content.decode('utf-8'), no_results)
 
         # query_string spanning relations is ignored
-        response = self.client.get("%s?object_id=1&app_label=%s&model_name=%s&query_string=user__password__startswith=xxx" % (reverse("grp_related_lookup"), "grappelli", "entry"))
+        response = self.client.get("%s?object_id=%s&app_label=%s&model_name=%s&query_string=user__password__startswith=xxx" % (reverse("grp_related_lookup"), entry.pk, "grappelli", "entry"))
         self.assertEqual(response.status_code, 200)
-        self.assertJSONEqual(response.content.decode('utf-8'), [{"value": "1", "label": "Entry Superuser", "safe": False}])
-        response = self.client.get("%s?object_id=1&app_label=%s&model_name=%s&query_string=user__username=xxx" % (reverse("grp_related_lookup"), "grappelli", "entry"))
+        self.assertJSONEqual(response.content.decode('utf-8'), entry_result)
+        response = self.client.get("%s?object_id=%s&app_label=%s&model_name=%s&query_string=user__username=xxx" % (reverse("grp_related_lookup"), entry.pk, "grappelli", "entry"))
         self.assertEqual(response.status_code, 200)
-        self.assertJSONEqual(response.content.decode('utf-8'), [{"value": "1", "label": "Entry Superuser", "safe": False}])
+        self.assertJSONEqual(response.content.decode('utf-8'), entry_result)
 
         # query_string with a lookup which is not allowed is ignored
-        response = self.client.get("%s?object_id=1&app_label=%s&model_name=%s&query_string=title__startswith=xxx" % (reverse("grp_related_lookup"), "grappelli", "entry"))
+        response = self.client.get("%s?object_id=%s&app_label=%s&model_name=%s&query_string=title__startswith=xxx" % (reverse("grp_related_lookup"), entry.pk, "grappelli", "entry"))
         self.assertEqual(response.status_code, 200)
-        self.assertJSONEqual(response.content.decode('utf-8'), [{"value": "1", "label": "Entry Superuser", "safe": False}])
+        self.assertJSONEqual(response.content.decode('utf-8'), entry_result)
 
         # query_string with a local field not defined with limit_choices_to is ignored
-        response = self.client.get("%s?object_id=1&app_label=%s&model_name=%s&query_string=user=%s" % (reverse("grp_related_lookup"), "grappelli", "entry", self.editor_1.pk))
+        response = self.client.get("%s?object_id=%s&app_label=%s&model_name=%s&query_string=user=%s" % (reverse("grp_related_lookup"), entry.pk, "grappelli", "entry", self.editor_1.pk))
         self.assertEqual(response.status_code, 200)
-        self.assertJSONEqual(response.content.decode('utf-8'), [{"value": "1", "label": "Entry Superuser", "safe": False}])
+        self.assertJSONEqual(response.content.decode('utf-8'), entry_result)
 
         # query_string with a lookup from limit_choices_to, but another value, is ignored
-        response = self.client.get("%s?object_id=1&app_label=%s&model_name=%s&query_string=id__gte=1:name__icontains=0" % (reverse("grp_related_lookup"), "grappelli", "category"))
+        response = self.client.get("%s?object_id=%s&app_label=%s&model_name=%s&query_string=name__icontains=1" % (reverse("grp_related_lookup"), category.pk, "grappelli", "category"))
         self.assertEqual(response.status_code, 200)
-        self.assertJSONEqual(response.content.decode('utf-8'), [{"value": "1", "label": "Category No 0 (1)", "safe": False}])
+        self.assertJSONEqual(response.content.decode('utf-8'), [{"value": str(category.pk), "label": "Category No 0 (%s)" % category.pk, "safe": False}])
 
         # to_field which is not allowed
         response = self.client.get("%s?object_id=Entry+Superuser&to_field=title&app_label=%s&model_name=%s" % (reverse("grp_related_lookup"), "grappelli", "entry"))
@@ -321,7 +328,7 @@ class RelatedTests(TestCase):
         response = self.client.get("%s?object_id=%s&app_label=%s&model_name=%s" % (reverse("grp_related_lookup"), self.superuser_1.pk, "auth", "user"))
         self.assertEqual(response.status_code, 200)
         self.assertJSONEqual(response.content.decode('utf-8'), empty)
-        response = self.client.get("%s?object_id=1,2&app_label=%s&model_name=%s" % (reverse("grp_m2m_lookup"), "grappelli", "category"))
+        response = self.client.get("%s?object_id=%s,%s&app_label=%s&model_name=%s" % (reverse("grp_m2m_lookup"), category.pk, self.get_category(1).pk, "grappelli", "category"))
         self.assertEqual(response.status_code, 200)
         self.assertJSONEqual(response.content.decode('utf-8'), empty)
         response = self.client.get("%s?term=Category&app_label=%s&model_name=%s" % (reverse("grp_autocomplete_lookup"), "grappelli", "category"))
@@ -340,13 +347,14 @@ class RelatedTests(TestCase):
         superuser_site.register(ContentType)
         self.addCleanup(superuser_site.unregister, ContentType)
 
-        url = "%s?object_id=1&app_label=%s&model_name=%s" % (reverse("grp_related_lookup"), "contenttypes", "contenttype")
+        content_type = ContentType.objects.first()
+        url = "%s?object_id=%s&app_label=%s&model_name=%s" % (reverse("grp_related_lookup"), content_type.pk, "contenttypes", "contenttype")
 
         # superuser may access the admin site
         self.client.login(username="Superuser001", password="superuser001")
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(json.loads(response.content.decode("utf-8"))[0]["value"], "1")
+        self.assertEqual(json.loads(response.content.decode("utf-8"))[0]["value"], str(content_type.pk))
 
         # editor has the view permission, but may not access the admin site
         self.editor_1.user_permissions.add(Permission.objects.get(codename="view_contenttype"))
@@ -361,14 +369,15 @@ class RelatedTests(TestCase):
         """
         self.client.login(username="Superuser001", password="superuser001")
         query_string = "name__startswith=Category+No+4"
+        other, category = self.get_category(0), self.get_category(4)
 
         # related/m2m lookup
-        response = self.client.get("%s?object_id=1&app_label=%s&model_name=%s&query_string=%s" % (reverse("grp_m2m_lookup"), "grappelli", "category", query_string))
+        response = self.client.get("%s?object_id=%s&app_label=%s&model_name=%s&query_string=%s" % (reverse("grp_m2m_lookup"), other.pk, "grappelli", "category", query_string))
         self.assertEqual(response.status_code, 200)
-        self.assertJSONEqual(response.content.decode('utf-8'), [{"value": "1", "label": "?", "safe": False}])
-        response = self.client.get("%s?object_id=5&app_label=%s&model_name=%s&query_string=%s" % (reverse("grp_m2m_lookup"), "grappelli", "category", query_string))
+        self.assertJSONEqual(response.content.decode('utf-8'), [{"value": str(other.pk), "label": "?", "safe": False}])
+        response = self.client.get("%s?object_id=%s&app_label=%s&model_name=%s&query_string=%s" % (reverse("grp_m2m_lookup"), category.pk, "grappelli", "category", query_string))
         self.assertEqual(response.status_code, 200)
-        self.assertJSONEqual(response.content.decode('utf-8'), [{"value": "5", "label": "Category No 4 (5)", "safe": False}])
+        self.assertJSONEqual(response.content.decode('utf-8'), [{"value": str(category.pk), "label": "Category No 4 (%s)" % category.pk, "safe": False}])
 
         # autocomplete lookup
         response = self.client.get("%s?term=Category&app_label=%s&model_name=%s&query_string=%s" % (reverse("grp_autocomplete_lookup"), "grappelli", "category", query_string))
@@ -387,11 +396,12 @@ class RelatedTests(TestCase):
         def lookup_allowed(self, lookup, value):
             return super(CategoryOptions, self).lookup_allowed(lookup, value)
 
+        category = self.get_category(0)
         self.client.login(username="Superuser001", password="superuser001")
         with mock.patch.object(CategoryOptions, "lookup_allowed", lookup_allowed, create=True):
-            response = self.client.get("%s?object_id=1&app_label=%s&model_name=%s&query_string=id__gte=99" % (reverse("grp_related_lookup"), "grappelli", "category"))
+            response = self.client.get("%s?object_id=%s&app_label=%s&model_name=%s&query_string=name__icontains=99" % (reverse("grp_related_lookup"), category.pk, "grappelli", "category"))
         self.assertEqual(response.status_code, 200)
-        self.assertJSONEqual(response.content.decode('utf-8'), [{"value": "1", "label": "?", "safe": False}])
+        self.assertJSONEqual(response.content.decode('utf-8'), [{"value": str(category.pk), "label": "?", "safe": False}])
 
     def test_lookup_m2m_limit_choices_to_form_encoded(self):
         """
@@ -399,10 +409,11 @@ class RelatedTests(TestCase):
         sent form-encoded by jQuery (related/m2m lookup), i.e. with a literal "+"
         """
         self.client.login(username="Superuser001", password="superuser001")
-        params = {"object_id": "1,5", "app_label": "grappelli", "model_name": "category", "query_string": "name__startswith=Category+No+4"}
+        other, category = self.get_category(0), self.get_category(4)
+        params = {"object_id": "%s,%s" % (other.pk, category.pk), "app_label": "grappelli", "model_name": "category", "query_string": "name__startswith=Category+No+4"}
         response = self.client.get(reverse("grp_m2m_lookup"), params)
         self.assertEqual(response.status_code, 200)
-        self.assertJSONEqual(response.content.decode('utf-8'), [{"value": "1", "label": "?", "safe": False}, {"value": "5", "label": "Category No 4 (5)", "safe": False}])
+        self.assertJSONEqual(response.content.decode('utf-8'), [{"value": str(other.pk), "label": "?", "safe": False}, {"value": str(category.pk), "label": "Category No 4 (%s)" % category.pk, "safe": False}])
 
     def test_lookup_hidden_fk_limit_choices_to(self):
         """
@@ -411,9 +422,10 @@ class RelatedTests(TestCase):
         """
         self.client.login(username="Superuser001", password="superuser001")
         query_string = "name__startswith=Category+No+7"
-        response = self.client.get("%s?object_id=1&app_label=%s&model_name=%s&query_string=%s" % (reverse("grp_related_lookup"), "grappelli", "category", query_string))
+        other = self.get_category(0)
+        response = self.client.get("%s?object_id=%s&app_label=%s&model_name=%s&query_string=%s" % (reverse("grp_related_lookup"), other.pk, "grappelli", "category", query_string))
         self.assertEqual(response.status_code, 200)
-        self.assertJSONEqual(response.content.decode('utf-8'), [{"value": "1", "label": "?", "safe": False}])
+        self.assertJSONEqual(response.content.decode('utf-8'), [{"value": str(other.pk), "label": "?", "safe": False}])
         response = self.client.get("%s?term=Category&app_label=%s&model_name=%s&query_string=%s" % (reverse("grp_autocomplete_lookup"), "grappelli", "category", query_string))
         self.assertEqual(response.status_code, 200)
         labels = [item["label"] for item in json.loads(response.content.decode("utf-8"))]
@@ -425,8 +437,7 @@ class RelatedTests(TestCase):
         with query_string (like with foreign keys)
         """
         self.client.login(username="Superuser001", password="superuser001")
-        category = Category.objects.get(name="Category No 3")
-        other = Category.objects.get(name="Category No 0")
+        category, other = self.get_category(3), self.get_category(0)
         Entry.objects.create(title="Entry Category", date=timezone.now(), user=self.superuser_1, category=category)
 
         def m2m_lookup(object_id, query_string):
