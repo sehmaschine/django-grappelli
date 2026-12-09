@@ -244,3 +244,21 @@ def switch_user_dropdown(context):
                 'object_list': object_list
             })
     return ""
+
+
+# CHANGEFORM TABS
+@register.simple_tag(takes_context=True)
+def get_changeform_tabs(context, adminform, inline_admin_formsets):
+    """
+    Returns the tabs of the change form (``grappelli.tabs.ChangeFormTabs``)
+    or ``None`` if the ModelAdmin does not define ``grp_tabs``.
+    Usage: ``{% get_changeform_tabs adminform inline_admin_formsets as grp_tabs %}``
+    """
+    from grappelli.tabs import build_changeform_tabs, get_tab_definitions
+
+    definitions = get_tab_definitions(
+        adminform.model_admin, context.get("request"), context.get("original")
+    )
+    if not definitions:
+        return None
+    return build_changeform_tabs(definitions, adminform, inline_admin_formsets)

@@ -11,6 +11,8 @@ Changelog
 5.0.2 (not yet released)
 ------------------------
 
+* Added: tabs for the change form. ``grp_tabs`` on a ``ModelAdmin`` groups fieldsets and inlines into tabs; the selected tab survives *Save and continue editing*, and after a submit with errors the first tab with errors is selected. See :ref:`Customization <customizationtabs>`.
+
 5.0.1 (October 16th, 2026)
 --------------------------
 

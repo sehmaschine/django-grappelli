@@ -1,0 +1,121 @@
+/*  CHANGEFORM TABS
+    Markup: admin/includes/changeform_tabs.html. Without JavaScript the tab
+    bar stays hidden and all panels are shown; jquery.grp_tabs.js adds
+    .grp-tabs-enabled.
+------------------------------------------------------------------------------------------------------ */
+
+.grp-tabs {
+    position: relative;
+    float: left;
+    clear: both;
+    width: 100%;
+    margin: 0 0 $grp-margin-size-s;
+
+    &:after {
+        content: "";
+        display: table;
+        clear: both;
+    }
+}
+
+.grp-tabs-nav {
+    display: none;
+}
+
+.grp-tab-panel {
+    float: left;
+    clear: both;
+    width: 100%;
+
+    &:after {
+        content: "";
+        display: table;
+        clear: both;
+    }
+}
+
+.grp-tabs.grp-tabs-enabled {
+
+    >.grp-tabs-nav {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 2px;
+        position: relative;
+        z-index: 1;
+        margin: 0 0 -1px;
+        padding: 0 $grp-padding-size-s;
+        list-style: none;
+
+        >li {
+            display: block;
+            margin: 0;
+            padding: 0;
+        }
+    }
+
+    /*  Inactive panels are collapsed rather than display: none. The change
+        form is a shrink-to-fit float, so a display: none panel would stop
+        counting towards its width and the page would change width from tab
+        to tab. visibility: hidden still takes them out of the tab order and
+        the accessibility tree. */
+    >.grp-tab-panel {
+        padding-top: $grp-padding-size;
+        border-top: $grp-module-border;
+
+        &:not(.grp-tab-active) {
+            height: 0;
+            padding-top: 0;
+            border-top: 0;
+            overflow: hidden;
+            visibility: hidden;
+        }
+    }
+}
+
+.grp-tabs-nav .grp-tab {
+    display: block;
+    @include grp-padding(5px $grp-padding-size-m 4px);
+    color: $grp-font-color;
+    font-size: $grp-font-size-l;
+    font-weight: bold;
+    line-height: 16px;
+    text-decoration: none;
+    text-shadow: 0 1px 0 $grp-text-shadow-color;
+    border: $grp-module-border;
+    border-top-left-radius: $grp-border-radius;
+    border-top-right-radius: $grp-border-radius;
+    @include grp-gradient-module-h2;
+
+    &:hover {
+        color: $grp-link-color;
+    }
+
+    &:focus-visible {
+        outline: 2px solid $grp-link-color;
+        outline-offset: -2px;
+    }
+
+    &.grp-selected {
+        color: $grp-font-color;
+        background: $grp-body-background-color;
+        border-bottom-color: $grp-body-background-color;
+        cursor: default;
+    }
+
+    &.grp-tab-has-errors {
+        color: $grp-font-color-error;
+    }
+
+    .grp-tab-error-marker {
+        display: inline-block;
+        margin-inline-start: $grp-padding-size-s;
+        min-width: 16px;
+        border-radius: 8px;
+        color: $grp-font-color-inverted;
+        font-size: $grp-font-size-s;
+        line-height: 16px;
+        text-align: center;
+        text-shadow: none;
+        background: $grp-errornote-background-color;
+    }
+}
