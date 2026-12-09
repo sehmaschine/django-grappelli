@@ -8,8 +8,8 @@
  * errors the first tab with errors wins over the URL.
  *
  * grappelli.showTabFor(element) selects the tab containing element (e.g. a
- * field you want to scroll to). Selecting a tab triggers "grp-tab-shown"
- * (with the slug) on the tabs container.
+ * field you want to scroll to) without touching the URL. Selecting a tab
+ * triggers "grp-tab-shown" (with the slug) on the tabs container.
  */
 
 (function($) {
@@ -102,7 +102,8 @@
         var shown = false;
         $(element).parents(".grp-tab-panel").each(function() {
             var show = $(this).parent("[data-grp-tabs]").data("grpTabsShow");
-            if (show) { shown = show($(this).attr("data-grp-tab-panel"), {updateUrl: true}) || shown; }
+            // the URL is left alone: the caller may be using its own fragment
+            if (show) { shown = show($(this).attr("data-grp-tab-panel")) || shown; }
         });
         return shown;
     };
