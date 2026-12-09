@@ -1,0 +1,21 @@
+{% load i18n %}
+{% for fieldset in grp_tabs.fieldsets %}
+    {% include "admin/includes/fieldset.html" %}
+{% endfor %}
+<div class="grp-tabs" data-grp-tabs="" data-grp-tabs-active="{{ grp_tabs.active }}">
+    <ul class="grp-tabs-nav" role="tablist">
+        {% for tab in grp_tabs %}
+            <li role="presentation"><a href="#tab-{{ tab.slug }}" id="grp-tab-{{ tab.slug }}" class="grp-tab{% if tab.has_errors %} grp-tab-has-errors{% endif %}" role="tab" aria-controls="grp-tabpanel-{{ tab.slug }}" aria-selected="false" data-grp-tab="{{ tab.slug }}">{{ tab.label }}{% if tab.has_errors %}<span class="grp-tab-error-marker" title="{% trans 'Please correct the errors below.' %}">!</span>{% endif %}</a></li>
+        {% endfor %}
+    </ul>
+    {% for tab in grp_tabs %}
+        <div class="grp-tab-panel" id="grp-tabpanel-{{ tab.slug }}" role="tabpanel" aria-labelledby="grp-tab-{{ tab.slug }}" data-grp-tab-panel="{{ tab.slug }}">
+            {% for fieldset in tab.fieldsets %}
+                {% include "admin/includes/fieldset.html" %}
+            {% endfor %}
+            {% for inline_admin_formset in tab.inline_admin_formsets %}
+                {% include inline_admin_formset.opts.template %}
+            {% endfor %}
+        </div>
+    {% endfor %}
+</div>
