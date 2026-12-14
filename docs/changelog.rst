@@ -8,7 +8,7 @@
 Changelog
 =========
 
-4.0.5 (December 14th, 2026)
+4.0.6 (December 14th, 2026)
 ---------------------------
 
 * Security: the related, m2m and autocomplete lookup views now enforce Django admin permissions. Previously, any active staff user could read objects of any installed model, and could use the ``query_string`` and ``to_field`` parameters to filter on arbitrary fields (GHSA-3647-fpv3-v4gj). Lookups now require the model to be registered with an admin site that the user may access, and the view permission. The queryset is taken from ``ModelAdmin.get_queryset()``, ``to_field`` is validated with ``ModelAdmin.to_field_allowed()``, and ``query_string`` filters are only applied if they match the ``limit_choices_to`` of a field pointing to the model. Reported by Michał Pasternak.
@@ -16,6 +16,11 @@ Changelog
 * Fixed: with ``limit_choices_to`` values containing spaces, the related and m2m lookups showed "?" instead of the label.
 * Fixed: the lookup views returned a server error with a malformed ``query_string`` and, for autocompletes, with an unknown model.
 * Fixed: links with ``role="button"`` are now styled as buttons (#1073).
+
+4.0.5 (December 14th, 2026)
+---------------------------
+
+* This release was built from the wrong commit and has been yanked from PyPI. It does **not** contain the security fix and the other changes listed for 4.0.6. Please use 4.0.6 instead.
 
 4.0.4 (April 28th, 2026)
 ------------------------
