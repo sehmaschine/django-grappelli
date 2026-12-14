@@ -1,6 +1,6 @@
 .. |grappelli| replace:: Grappelli
 .. |filebrowser| replace:: FileBrowser
-.. |grappelliversion| replace:: 4.0.6
+.. |grappelliversion| replace:: 4.0.7
 
 .. _quickstart:
 
