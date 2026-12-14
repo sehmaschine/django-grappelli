@@ -77,11 +77,11 @@ Versions and Compatibility
 **Grappelli is always developed against the latest stable Django release and is NOT tested with Django's master branch.**
 
 * Grappelli 5.0.2 (December 14th, 2026): Compatible with Django 6.x
-* Grappelli 4.0.5 (December 14th, 2026): Compatible with Django 5.x
+* Grappelli 4.0.6 (December 14th, 2026): Compatible with Django 5.x
 
 Current development branches:
 
 * Grappelli 5.0.3 (Development version for Django 6.0, see branch Stable/5.0.x)
-* Grappelli 4.0.6 (Development version for Django 5.0, see branch Stable/4.0.x)
+* Grappelli 4.0.7 (Development version for Django 5.0, see branch Stable/4.0.x)
 
 Older versions are available at GitHub, but are not supported anymore.
