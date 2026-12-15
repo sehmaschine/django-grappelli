@@ -17,6 +17,7 @@
         (function($) {
             $(document).ready(function() {
                 grappelli.initDateAndTimePicker();
+                $("#grp-content-container [data-grp-tabs]").grp_tabs();
                 $("#grp-content-container .grp-group").grp_collapsible_group();
                 $("#grp-content-container .grp-collapse").grp_collapsible({
                     on_init: function(elem, options) {
@@ -178,6 +179,7 @@
 
 <!-- CONTENT -->
 {% block content %}
+    {% get_changeform_tabs adminform inline_admin_formsets as grp_tabs %}
     <form {% if has_file_field %}enctype="multipart/form-data" {% endif %}action="{{ form_url }}" method="post" id="{{ opts.model_name }}_form" novalidate>{% csrf_token %}{% block form_top %}{% endblock %}
         <div>
             <!-- Popup Hidden Field -->
@@ -193,18 +195,28 @@
 
             <!-- Fieldsets -->
             {% block field_sets %}
-                {% for fieldset in adminform %}
-                    {% include "admin/includes/fieldset.html" %}
-                {% endfor %}
+                {% if grp_tabs %}
+                    {% include "admin/includes/changeform_tabs.html" %}
+                {% else %}
+                    {% for fieldset in adminform %}
+                        {% include "admin/includes/fieldset.html" %}
+                    {% endfor %}
+                {% endif %}
             {% endblock %}
 
             {% block after_field_sets %}{% endblock %}
 
             <!-- Inlines -->
             {% block inline_field_sets %}
-                {% for inline_admin_formset in inline_admin_formsets %}
-                    {% include inline_admin_formset.opts.template %}
-                {% endfor %}
+                {% if grp_tabs %}
+                    {% for inline_admin_formset in grp_tabs.inline_admin_formsets %}
+                        {% include inline_admin_formset.opts.template %}
+                    {% endfor %}
+                {% else %}
+                    {% for inline_admin_formset in inline_admin_formsets %}
+                        {% include inline_admin_formset.opts.template %}
+                    {% endfor %}
+                {% endif %}
             {% endblock %}
 
             {% block after_related_objects %}{% endblock %}

@@ -74,6 +74,47 @@ With `StackedInlines <https://docs.djangoproject.com/en/1.11/ref/contrib/admin/#
         classes = ('grp-collapse grp-open',)
         inline_classes = ('grp-collapse grp-open',)
 
+.. _customizationtabs:
+
+Tabs
+----
+
+.. versionadded:: 5.0.2
+
+A long change form can be split into tabs with ``grp_tabs`` on the ``ModelAdmin``. Every tab is a label plus the fieldsets and inlines it holds. A fieldset is named by its title (``None`` for the untitled one), an inline by its class (subclasses match as well) or by its formset prefix:
+
+.. code-block:: python
+
+    class ModelOptions(admin.ModelAdmin):
+        fieldsets = (
+            (None, {
+                'fields': ('title', 'subtitle', 'slug', 'pub_date', 'status',),
+            }),
+            ('Flags', {
+                'classes': ('grp-collapse grp-open',),
+                'fields' : ('flag_front', 'flag_sticky', 'flag_allow_comments', 'flag_comments_closed',),
+            }),
+            ('Tags', {
+                'classes': ('grp-collapse grp-open',),
+                'fields' : ('tags',),
+            }),
+        )
+        inlines = [ImageInline]
+        grp_tabs = (
+            ('Content', (None, 'Tags')),
+            ('Media', (ImageInline,)),
+            ('Settings', ('Flags',)),
+        )
+
+* A fieldset or inline goes into the first tab that names it. Fieldsets no tab names are rendered above the tabs, inlines no tab names below them.
+* A tab that ends up empty is not shown, e.g. when ``get_fieldsets()`` removed its fieldsets for the current user.
+* To choose the tabs per request, define ``get_grp_tabs(self, request, obj=None)`` instead.
+* The selected tab is kept in the URL (``#tab-<slug>``), so it survives *Save and continue editing* and can be linked to. After a submit with errors, the first tab with errors is selected and marked.
+* Without JavaScript, all tabs are shown one below the other.
+* ``grappelli.showTabFor(element)`` selects the tab containing ``element`` and leaves the URL alone, so a script can reveal a field it was sent to by its own fragment. Selecting a tab triggers ``grp-tab-shown`` (with the slug) on the tabs container.
+
+If you override the ``content`` block of ``admin/change_form.html``, load the tabs with ``{% get_changeform_tabs adminform inline_admin_formsets as grp_tabs %}`` and render ``admin/includes/changeform_tabs.html`` the way |grappelli|'s own ``change_form.html`` does.
+
 .. _customizationinlinessortables:
 
 Inline Sortables
