@@ -25,6 +25,14 @@
                     lookup_id($this, options);
                 });
                 $(options.content_type).on("change", function() { // content-type-handler
+                    // ignore a "change" which does not change the content type
+                    // (e.g. triggered on page load by RelatedObjectLookups.js),
+                    // otherwise the object id of an existing object is cleared
+                    var current = $(options.content_type).val() || $(options.content_type).find(':checked').val();
+                    if (current === val) {
+                        return;
+                    }
+                    val = current;
                     update_lookup($(this), options);
                 });
             });
