@@ -11,6 +11,8 @@ Changelog
 5.0.3 (not yet released)
 ------------------------
 
+* Fixed: generic related lookups and autocompletes could clear the object id when loading a change form with related widget tools on the content type field (e.g. with ``ContentType`` registered with the admin site). Saving a form with an optional object id then removed the relation (#1095).
+
 5.0.2 (December 14th, 2026)
 ---------------------------
 
