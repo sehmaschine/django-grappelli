@@ -29,3 +29,21 @@ jobs:
         run: tox -e "py${PYTHON_VERSION//.}-django${{ matrix.django.key }}"
         env:
           PYTHON_VERSION: ${{ matrix.python }}
+
+  browser:
+    name: "Browser tests (Playwright, Chromium)"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+      - name: Install Dependencies
+        run: |
+          pip install -r requirements/requirements-testing.txt "Django>=6.0,<6.1" playwright
+          python -m playwright install --with-deps chromium
+      - name: Run Tests
+        run: ./runtests.py
+        env:
+          GRAPPELLI_BROWSER_TESTS: required
